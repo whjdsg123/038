@@ -10,8 +10,28 @@
                 <i class="bi bi-search"></i> 搜索结果: "{{ search_query }}"
                 <span class="text-muted h6">({{ movies.total }} 部电影)</span>
             </h3>
+        {% elif selected_genre %}
+            <h3 class="mb-4">
+                <i class="bi bi-tag"></i> 分类: {{ selected_genre }}
+                <span class="text-muted h6">({{ movies.total }} 部电影)</span>
+            </h3>
         {% else %}
             <h3 class="mb-4"><i class="bi bi-film"></i> 全部电影</h3>
+        {% endif %}
+        
+        {% if all_genres %}
+        <div class="mb-4">
+            <div class="d-flex flex-wrap gap-2">
+                <a href="{{ url_for('index', search=search_query) }}" class="btn btn-sm {% if not selected_genre %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+                    全部
+                </a>
+                {% for genre in all_genres %}
+                <a href="{{ url_for('index', genre=genre, search=search_query) }}" class="btn btn-sm {% if selected_genre == genre %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+                    {{ genre }}
+                </a>
+                {% endfor %}
+            </div>
+        </div>
         {% endif %}
         
         {% if movies.items %}
@@ -19,9 +39,13 @@
                 {% for movie in movies.items %}
                 <div class="col-md-4 col-lg-3 mb-4">
                     <div class="card movie-card h-100">
-                        <div class="movie-poster d-flex align-items-center justify-content-center text-white">
-                            <i class="bi bi-film" style="font-size: 4rem; opacity: 0.5;"></i>
-                        </div>
+                        {% if movie.poster %}
+                            <img src="{{ movie.poster }}" alt="{{ movie.title }}" class="card-img-top" style="height: 200px; object-fit: cover;">
+                        {% else %}
+                            <div class="movie-poster d-flex align-items-center justify-content-center text-white" style="height: 200px;">
+                                <i class="bi bi-film" style="font-size: 4rem; opacity: 0.5;"></i>
+                            </div>
+                        {% endif %}
                         <div class="card-body">
                             <h5 class="card-title text-truncate" title="{{ movie.title }}">{{ movie.title }}</h5>
                             <p class="card-text small text-muted">
@@ -60,7 +84,7 @@
                 <ul class="pagination justify-content-center">
                     {% if movies.has_prev %}
                     <li class="page-item">
-                        <a class="page-link" href="{{ url_for('index', page=movies.prev_num, search=search_query) }}">
+                        <a class="page-link" href="{{ url_for('index', page=movies.prev_num, search=search_query, genre=selected_genre) }}">
                             <i class="bi bi-chevron-left"></i> 上一页
                         </a>
                     </li>
@@ -78,7 +102,7 @@
                             </li>
                             {% else %}
                             <li class="page-item">
-                                <a class="page-link" href="{{ url_for('index', page=page_num, search=search_query) }}">{{ page_num }}</a>
+                                <a class="page-link" href="{{ url_for('index', page=page_num, search=search_query, genre=selected_genre) }}">{{ page_num }}</a>
                             </li>
                             {% endif %}
                         {% else %}
@@ -88,7 +112,7 @@
                     
                     {% if movies.has_next %}
                     <li class="page-item">
-                        <a class="page-link" href="{{ url_for('index', page=movies.next_num, search=search_query) }}">
+                        <a class="page-link" href="{{ url_for('index', page=movies.next_num, search=search_query, genre=selected_genre) }}">
                             下一页 <i class="bi bi-chevron-right"></i>
                         </a>
                     </li>
@@ -109,37 +133,60 @@
     </div>
     
     <div class="col-lg-4">
-        {% if recommendations and current_user.is_authenticated %}
+        {% if current_user.is_authenticated and current_user.__class__.__name__ != 'Admin' %}
         <div class="sidebar-section mb-4">
-            <h5><i class="bi bi-person-check"></i> 为你推荐</h5>
-            <hr>
-            {% for movie in recommendations %}
-            <div class="d-flex align-items-center mb-3">
-                <div class="flex-shrink-0 me-3">
-                    <div class="bg-gradient text-white rounded d-flex align-items-center justify-content-center" style="width: 50px; height: 70px;">
-                        <i class="bi bi-film"></i>
-                    </div>
-                </div>
-                <div class="flex-grow-1">
-                    <h6 class="mb-0">
-                        <a href="{{ url_for('movie_detail', movie_id=movie.id) }}" class="text-decoration-none">
-                            {{ movie.title }}
-                        </a>
-                    </h6>
-                    <small class="text-muted">{{ movie.genre|default('未分类') }}</small>
-                    <div class="rating-stars small">
-                        {% for i in range(5) %}
-                            {% if i < movie.average_rating|round(0, 'common')|int %}
-                                <i class="bi bi-star-fill"></i>
-                            {% else %}
-                                <i class="bi bi-star"></i>
-                            {% endif %}
-                        {% endfor %}
-                        <span class="text-muted ms-1">{{ movie.average_rating|round(1) }}</span>
-                    </div>
-                </div>
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h5 class="mb-0"><i class="bi bi-person-check"></i> 为你推荐</h5>
+                <form action="{{ url_for('refresh_recs') }}" method="POST">
+                    <button type="submit" class="btn btn-sm btn-outline-primary">
+                        <i class="bi bi-arrow-repeat"></i> 刷新
+                    </button>
+                </form>
             </div>
-            {% endfor %}
+            {% if is_cold_start %}
+            <div class="alert alert-info small">
+                <i class="bi bi-info-circle"></i> 您还未评分足够多的电影，当前为您推荐热门电影。请多评分以获得个性化推荐！
+            </div>
+            {% endif %}
+            <hr>
+            {% if recommendations %}
+                {% for movie in recommendations %}
+                <div class="d-flex align-items-center mb-3">
+                    <div class="flex-shrink-0 me-3">
+                        {% if movie.poster %}
+                            <img src="{{ movie.poster }}" alt="{{ movie.title }}" class="rounded" style="width: 50px; height: 70px; object-fit: cover;">
+                        {% else %}
+                            <div class="bg-gradient text-white rounded d-flex align-items-center justify-content-center" style="width: 50px; height: 70px;">
+                                <i class="bi bi-film"></i>
+                            </div>
+                        {% endif %}
+                    </div>
+                    <div class="flex-grow-1">
+                        <h6 class="mb-0">
+                            <a href="{{ url_for('movie_detail', movie_id=movie.id) }}" class="text-decoration-none">
+                                {{ movie.title }}
+                            </a>
+                        </h6>
+                        <small class="text-muted">{{ movie.genre|default('未分类') }}</small>
+                        <div class="rating-stars small">
+                            {% for i in range(5) %}
+                                {% if i < movie.average_rating|round(0, 'common')|int %}
+                                    <i class="bi bi-star-fill"></i>
+                                {% else %}
+                                    <i class="bi bi-star"></i>
+                                {% endif %}
+                            {% endfor %}
+                            <span class="text-muted ms-1">{{ movie.average_rating|round(1) }}</span>
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            {% else %}
+                <div class="text-center py-3 text-muted">
+                    <i class="bi bi-person-check" style="font-size: 2rem; opacity: 0.3;"></i>
+                    <p class="mt-2 small">暂无推荐</p>
+                </div>
+            {% endif %}
         </div>
         {% endif %}
         

@@ -1,20 +1,33 @@
-from flask import Flask, render_template, redirect, url_for, flash, request, session
+from flask import Flask, render_template, redirect, url_for, flash, request, session, jsonify
 from flask_login import login_user, logout_user, login_required, current_user
 from werkzeug.security import generate_password_hash, check_password_hash
+from werkzeug.utils import secure_filename
 from config import Config
 from extensions import db, login_manager
 from functools import wraps
+import os
+from datetime import datetime
+
+ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif'}
+
+def allowed_file(filename):
+    return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
 
 def create_app():
     app = Flask(__name__)
     app.config.from_object(Config)
+    
+    app.config['UPLOAD_FOLDER'] = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static', 'uploads')
+    app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024
+    
+    os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
     
     db.init_app(app)
     login_manager.init_app(app)
     login_manager.login_view = 'login'
     login_manager.login_message = '请先登录以访问此页面'
     
-    from models import User, Movie, Rating, Admin
+    from models import User, Movie, Rating, Admin, Review
     
     @login_manager.user_loader
     def load_user(user_id):
@@ -32,24 +45,29 @@ def create_app():
             return f(*args, **kwargs)
         return decorated_function
     
-    from recommendation import get_recommendations
-    from sqlalchemy import func, desc
+    from recommendation import get_recommendations, refresh_recommendations, get_rating_distribution, incremental_update
+    from sqlalchemy import func, desc, or_
     
     @app.route('/')
     @app.route('/index')
     def index():
         page = request.args.get('page', 1, type=int)
-        
         search_query = request.args.get('search', '', type=str)
+        genre_filter = request.args.get('genre', '', type=str)
         
+        query = Movie.query
         if search_query:
-            movies = Movie.query.filter(
+            query = query.filter(
                 Movie.title.contains(search_query) | 
                 Movie.genre.contains(search_query) |
                 Movie.director.contains(search_query)
-            ).paginate(page=page, per_page=app.config['MOVIES_PER_PAGE'], error_out=False)
-        else:
-            movies = Movie.query.paginate(page=page, per_page=app.config['MOVIES_PER_PAGE'], error_out=False)
+            )
+        if genre_filter:
+            query = query.filter(Movie.genre.contains(genre_filter))
+        
+        movies = query.paginate(page=page, per_page=app.config['MOVIES_PER_PAGE'], error_out=False)
+        
+        all_genres = Movie.get_all_genres()
         
         hot_movies = db.session.query(
             Movie,
@@ -69,11 +87,19 @@ def create_app():
         if current_user.is_authenticated and not isinstance(current_user, Admin):
             recommendations = get_recommendations(current_user.id, app.config['RECOMMENDATION_COUNT'])
         
+        is_cold_start = False
+        if current_user.is_authenticated and not isinstance(current_user, Admin):
+            user_rating_count = Rating.query.filter_by(user_id=current_user.id).count()
+            is_cold_start = user_rating_count < 3
+        
         return render_template('index.html',
                               movies=movies,
                               hot_movies=hot_movies_list,
                               recommendations=recommendations,
-                              search_query=search_query)
+                              search_query=search_query,
+                              all_genres=all_genres,
+                              selected_genre=genre_filter,
+                              is_cold_start=is_cold_start)
 
     @app.route('/register', methods=['GET', 'POST'])
     def register():
@@ -149,25 +175,100 @@ def create_app():
         flash('已退出登录', 'info')
         return redirect(url_for('index'))
 
+    @app.route('/profile', methods=['GET', 'POST'])
+    @login_required
+    def profile():
+        if isinstance(current_user, Admin):
+            flash('请使用普通用户登录', 'danger')
+            return redirect(url_for('index'))
+        
+        if request.method == 'POST':
+            email = request.form.get('email')
+            bio = request.form.get('bio')
+            current_password = request.form.get('current_password')
+            new_password = request.form.get('new_password')
+            confirm_password = request.form.get('confirm_password')
+            
+            if email and email != current_user.email:
+                if User.query.filter_by(email=email).first():
+                    flash('邮箱已被使用', 'danger')
+                    return redirect(url_for('profile'))
+                current_user.email = email
+            
+            current_user.bio = bio
+            
+            if current_password:
+                if not current_user.check_password(current_password):
+                    flash('当前密码错误', 'danger')
+                    return redirect(url_for('profile'))
+                
+                if new_password and new_password == confirm_password:
+                    current_user.password_hash = generate_password_hash(new_password)
+                    flash('密码已更新', 'success')
+                elif new_password:
+                    flash('两次密码输入不一致', 'danger')
+                    return redirect(url_for('profile'))
+            
+            if 'avatar' in request.files:
+                file = request.files['avatar']
+                if file and file.filename and allowed_file(file.filename):
+                    filename = secure_filename(f"{current_user.id}_{datetime.utcnow().timestamp()}_{file.filename}")
+                    filepath = os.path.join(app.config['UPLOAD_FOLDER'], filename)
+                    file.save(filepath)
+                    current_user.avatar = url_for('static', filename=f'uploads/{filename}')
+            
+            db.session.commit()
+            flash('个人资料已更新', 'success')
+            return redirect(url_for('profile'))
+        
+        rating_count = Rating.query.filter_by(user_id=current_user.id).count()
+        review_count = Review.query.filter_by(user_id=current_user.id).count()
+        avg_rating = db.session.query(func.avg(Rating.rating)).filter_by(
+            user_id=current_user.id
+        ).scalar() or 0
+        
+        user_stats = {
+            'rating_count': rating_count,
+            'review_count': review_count,
+            'avg_rating': avg_rating
+        }
+        
+        return render_template('profile.html', user_stats=user_stats)
+
     @app.route('/movie/<int:movie_id>')
     def movie_detail(movie_id):
         movie = Movie.query.get_or_404(movie_id)
         
         user_rating = None
+        user_review = None
         if current_user.is_authenticated and not isinstance(current_user, Admin):
             user_rating = Rating.query.filter_by(user_id=current_user.id, movie_id=movie_id).first()
+            user_review = Review.query.filter_by(user_id=current_user.id, movie_id=movie_id).first()
         
-        ratings = Rating.query.filter_by(movie_id=movie_id).order_by(Rating.created_at.desc()).all()
+        reviews = Review.query.filter_by(movie_id=movie_id, is_approved=True).order_by(
+            Review.created_at.desc()
+        ).limit(20).all()
+        
+        ratings = Rating.query.filter_by(movie_id=movie_id, is_approved=True).order_by(
+            Rating.created_at.desc()
+        ).limit(10).all()
         
         avg_rating = movie.average_rating
         rating_count = movie.rating_count
+        review_count = movie.review_count
+        
+        rating_dist = get_rating_distribution(movie_id)
         
         return render_template('movie_detail.html',
                               movie=movie,
                               user_rating=user_rating,
+                              user_review=user_review,
+                              reviews=reviews,
                               ratings=ratings,
                               avg_rating=avg_rating,
-                              rating_count=rating_count)
+                              rating_count=rating_count,
+                              review_count=review_count,
+                              rating_dist=rating_dist)
 
     @app.route('/rate/<int:movie_id>', methods=['POST'])
     @login_required
@@ -198,7 +299,44 @@ def create_app():
                 rating=rating_value
             )
             db.session.add(new_rating)
+            db.session.flush()
+            incremental_update(new_rating)
             flash('评分成功', 'success')
+        
+        db.session.commit()
+        
+        return redirect(url_for('movie_detail', movie_id=movie_id))
+
+    @app.route('/review/<int:movie_id>', methods=['POST'])
+    @login_required
+    def add_review(movie_id):
+        if isinstance(current_user, Admin):
+            flash('管理员不能评论', 'danger')
+            return redirect(url_for('movie_detail', movie_id=movie_id))
+        
+        movie = Movie.query.get_or_404(movie_id)
+        content = request.form.get('content', '').strip()
+        
+        if not content:
+            flash('评论内容不能为空', 'danger')
+            return redirect(url_for('movie_detail', movie_id=movie_id))
+        
+        existing_review = Review.query.filter_by(
+            user_id=current_user.id,
+            movie_id=movie_id
+        ).first()
+        
+        if existing_review:
+            existing_review.content = content
+            flash('评论已更新', 'success')
+        else:
+            new_review = Review(
+                user_id=current_user.id,
+                movie_id=movie_id,
+                content=content
+            )
+            db.session.add(new_review)
+            flash('评论发布成功', 'success')
         
         db.session.commit()
         
@@ -217,6 +355,19 @@ def create_app():
         ).paginate(page=page, per_page=10, error_out=False)
         
         return render_template('my_ratings.html', ratings=ratings)
+
+    @app.route('/refresh_recommendations', methods=['POST'])
+    @login_required
+    def refresh_recs():
+        if isinstance(current_user, Admin):
+            refresh_recommendations()
+            flash('推荐模型已全局刷新', 'success')
+        else:
+            from recommendation import RecommendationCache
+            cache = RecommendationCache()
+            cache.invalidate_user_cache(current_user.id)
+            flash('您的推荐列表已刷新', 'success')
+        return redirect(request.referrer or url_for('index'))
 
     @app.route('/admin/login', methods=['GET', 'POST'])
     def admin_login():
@@ -245,30 +396,39 @@ def create_app():
 
     @app.route('/admin/dashboard')
     @login_required
+    @admin_required
     def admin_dashboard():
-        if not isinstance(current_user, Admin):
-            flash('请先以管理员身份登录', 'danger')
-            return redirect(url_for('admin_login'))
-        
         movie_count = Movie.query.count()
         user_count = User.query.count()
         rating_count = Rating.query.count()
+        review_count = Review.query.count()
+        
+        pending_ratings = Rating.query.filter_by(is_approved=False).count()
+        pending_reviews = Review.query.filter_by(is_approved=False).count()
         
         recent_ratings = Rating.query.order_by(Rating.created_at.desc()).limit(10).all()
+        recent_reviews = Review.query.order_by(Review.created_at.desc()).limit(10).all()
+        
+        rating_dist = get_rating_distribution()
+        
+        pending_count = pending_ratings + pending_reviews
         
         return render_template('admin_dashboard.html',
                               movie_count=movie_count,
                               user_count=user_count,
                               rating_count=rating_count,
-                              recent_ratings=recent_ratings)
+                              review_count=review_count,
+                              pending_count=pending_count,
+                              pending_ratings=pending_ratings,
+                              pending_reviews=pending_reviews,
+                              recent_ratings=recent_ratings,
+                              recent_reviews=recent_reviews,
+                              rating_dist=rating_dist)
 
     @app.route('/admin/movies')
     @login_required
+    @admin_required
     def admin_movies():
-        if not isinstance(current_user, Admin):
-            flash('请先以管理员身份登录', 'danger')
-            return redirect(url_for('admin_login'))
-        
         page = request.args.get('page', 1, type=int)
         search_query = request.args.get('search', '', type=str)
         
@@ -284,11 +444,8 @@ def create_app():
 
     @app.route('/admin/movie/add', methods=['GET', 'POST'])
     @login_required
+    @admin_required
     def admin_add_movie():
-        if not isinstance(current_user, Admin):
-            flash('请先以管理员身份登录', 'danger')
-            return redirect(url_for('admin_login'))
-        
         if request.method == 'POST':
             title = request.form.get('title')
             genre = request.form.get('genre')
@@ -296,11 +453,19 @@ def create_app():
             description = request.form.get('description')
             release_year = request.form.get('release_year', type=int)
             duration = request.form.get('duration', type=int)
-            poster = request.form.get('poster')
             
             if not title:
                 flash('电影标题为必填项', 'danger')
                 return redirect(url_for('admin_add_movie'))
+            
+            poster = request.form.get('poster_url', '')
+            if 'poster_file' in request.files:
+                file = request.files['poster_file']
+                if file and file.filename and allowed_file(file.filename):
+                    filename = secure_filename(f"poster_{datetime.utcnow().timestamp()}_{file.filename}")
+                    filepath = os.path.join(app.config['UPLOAD_FOLDER'], filename)
+                    file.save(filepath)
+                    poster = url_for('static', filename=f'uploads/{filename}')
             
             movie = Movie(
                 title=title,
@@ -321,11 +486,8 @@ def create_app():
 
     @app.route('/admin/movie/<int:movie_id>/edit', methods=['GET', 'POST'])
     @login_required
+    @admin_required
     def admin_edit_movie(movie_id):
-        if not isinstance(current_user, Admin):
-            flash('请先以管理员身份登录', 'danger')
-            return redirect(url_for('admin_login'))
-        
         movie = Movie.query.get_or_404(movie_id)
         
         if request.method == 'POST':
@@ -340,7 +502,17 @@ def create_app():
             duration = request.form.get('duration')
             movie.duration = int(duration) if duration else None
             
-            movie.poster = request.form.get('poster', movie.poster)
+            poster_url = request.form.get('poster_url')
+            if poster_url:
+                movie.poster = poster_url
+            
+            if 'poster_file' in request.files:
+                file = request.files['poster_file']
+                if file and file.filename and allowed_file(file.filename):
+                    filename = secure_filename(f"poster_{movie.id}_{datetime.utcnow().timestamp()}_{file.filename}")
+                    filepath = os.path.join(app.config['UPLOAD_FOLDER'], filename)
+                    file.save(filepath)
+                    movie.poster = url_for('static', filename=f'uploads/{filename}')
             
             db.session.commit()
             flash('电影信息已更新！', 'success')
@@ -350,11 +522,8 @@ def create_app():
 
     @app.route('/admin/movie/<int:movie_id>/delete', methods=['POST'])
     @login_required
+    @admin_required
     def admin_delete_movie(movie_id):
-        if not isinstance(current_user, Admin):
-            flash('请先以管理员身份登录', 'danger')
-            return redirect(url_for('admin_login'))
-        
         movie = Movie.query.get_or_404(movie_id)
         db.session.delete(movie)
         db.session.commit()
@@ -364,11 +533,8 @@ def create_app():
 
     @app.route('/admin/users')
     @login_required
+    @admin_required
     def admin_users():
-        if not isinstance(current_user, Admin):
-            flash('请先以管理员身份登录', 'danger')
-            return redirect(url_for('admin_login'))
-        
         page = request.args.get('page', 1, type=int)
         search_query = request.args.get('search', '', type=str)
         
@@ -384,17 +550,91 @@ def create_app():
 
     @app.route('/admin/user/<int:user_id>/delete', methods=['POST'])
     @login_required
+    @admin_required
     def admin_delete_user(user_id):
-        if not isinstance(current_user, Admin):
-            flash('请先以管理员身份登录', 'danger')
-            return redirect(url_for('admin_login'))
-        
         user = User.query.get_or_404(user_id)
         db.session.delete(user)
         db.session.commit()
         
         flash('用户已删除！', 'success')
         return redirect(url_for('admin_users'))
+
+    @app.route('/admin/ratings')
+    @login_required
+    @admin_required
+    def admin_ratings():
+        page = request.args.get('page', 1, type=int)
+        show_pending = request.args.get('pending', 'false').lower() == 'true'
+        
+        query = Rating.query
+        if show_pending:
+            query = query.filter_by(is_approved=False)
+        
+        ratings = query.order_by(Rating.created_at.desc()).paginate(page=page, per_page=20, error_out=False)
+        pending_count = Rating.query.filter_by(is_approved=False).count()
+        
+        return render_template('admin_ratings.html', ratings=ratings, show_pending=show_pending, pending_count=pending_count)
+
+    @app.route('/admin/rating/<int:rating_id>/approve', methods=['POST'])
+    @login_required
+    @admin_required
+    def admin_approve_rating(rating_id):
+        rating = Rating.query.get_or_404(rating_id)
+        rating.is_approved = True
+        db.session.commit()
+        
+        incremental_update(rating)
+        flash('评分已通过审核', 'success')
+        return redirect(request.referrer or url_for('admin_ratings'))
+
+    @app.route('/admin/rating/<int:rating_id>/delete', methods=['POST'])
+    @login_required
+    @admin_required
+    def admin_delete_rating(rating_id):
+        rating = Rating.query.get_or_404(rating_id)
+        db.session.delete(rating)
+        db.session.commit()
+        
+        flash('评分已删除', 'success')
+        return redirect(request.referrer or url_for('admin_ratings'))
+
+    @app.route('/admin/reviews')
+    @login_required
+    @admin_required
+    def admin_reviews():
+        page = request.args.get('page', 1, type=int)
+        show_pending = request.args.get('pending', 'false').lower() == 'true'
+        
+        query = Review.query
+        if show_pending:
+            query = query.filter_by(is_approved=False)
+        
+        reviews = query.order_by(Review.created_at.desc()).paginate(page=page, per_page=20, error_out=False)
+        pending_count = Review.query.filter_by(is_approved=False).count()
+        
+        return render_template('admin_reviews.html', reviews=reviews, show_pending=show_pending, pending_count=pending_count)
+
+    @app.route('/admin/review/<int:review_id>/approve', methods=['POST'])
+    @login_required
+    @admin_required
+    def admin_approve_review(review_id):
+        review = Review.query.get_or_404(review_id)
+        review.is_approved = True
+        db.session.commit()
+        
+        flash('评论已通过审核', 'success')
+        return redirect(request.referrer or url_for('admin_reviews'))
+
+    @app.route('/admin/review/<int:review_id>/delete', methods=['POST'])
+    @login_required
+    @admin_required
+    def admin_delete_review(review_id):
+        review = Review.query.get_or_404(review_id)
+        db.session.delete(review)
+        db.session.commit()
+        
+        flash('评论已删除', 'success')
+        return redirect(request.referrer or url_for('admin_reviews'))
 
     @app.route('/hot')
     def hot_movies():
@@ -421,7 +661,7 @@ def create_app():
     return app
 
 def init_db(app):
-    from models import User, Movie, Rating, Admin
+    from models import User, Movie, Rating, Admin, Review
     
     with app.app_context():
         db.create_all()

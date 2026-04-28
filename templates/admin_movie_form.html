@@ -22,7 +22,16 @@
                 </h5>
             </div>
             <div class="card-body">
-                <form action="{% if movie %}{{ url_for('admin_edit_movie', movie_id=movie.id) }}{% else %}{{ url_for('admin_add_movie') }}{% endif %}" method="POST">
+                <form action="{% if movie %}{{ url_for('admin_edit_movie', movie_id=movie.id) }}{% else %}{{ url_for('admin_add_movie') }}{% endif %}" method="POST" enctype="multipart/form-data">
+                    {% if movie and movie.poster %}
+                    <div class="mb-3">
+                        <label class="form-label">当前海报</label>
+                        <div>
+                            <img src="{{ movie.poster }}" alt="当前海报" class="img-thumbnail" style="max-height: 200px;">
+                        </div>
+                    </div>
+                    {% endif %}
+                    
                     <div class="row">
                         <div class="col-md-8 mb-3">
                             <label for="title" class="form-label">
@@ -58,9 +67,18 @@
                                 value="{{ movie.duration|default('', true) }}" min="1" placeholder="例如：120">
                         </div>
                         <div class="col-md-8 mb-3">
-                            <label for="poster" class="form-label">海报图片URL</label>
-                            <input type="url" class="form-control" id="poster" name="poster" 
+                            <label for="poster_url" class="form-label">海报图片URL (可选)</label>
+                            <input type="url" class="form-control" id="poster_url" name="poster_url" 
                                 value="{{ movie.poster|default('', true) }}" placeholder="https://example.com/poster.jpg">
+                            <div class="form-text">或者选择本地上传</div>
+                        </div>
+                    </div>
+                    
+                    <div class="row">
+                        <div class="col-md-12 mb-3">
+                            <label for="poster_file" class="form-label">本地上传海报 (可选)</label>
+                            <input type="file" class="form-control" id="poster_file" name="poster_file" accept="image/*">
+                            <div class="form-text">支持 JPG、PNG、GIF 格式</div>
                         </div>
                     </div>
                     

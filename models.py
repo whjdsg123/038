@@ -10,9 +10,13 @@ class User(db.Model, UserMixin):
     username = db.Column(db.String(80), unique=True, nullable=False, index=True)
     email = db.Column(db.String(120), unique=True, nullable=False, index=True)
     password_hash = db.Column(db.String(256), nullable=False)
+    avatar = db.Column(db.String(500))
+    bio = db.Column(db.Text)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     
     ratings = db.relationship('Rating', backref='user', lazy='dynamic', cascade='all, delete-orphan')
+    reviews = db.relationship('Review', backref='user', lazy='dynamic', cascade='all, delete-orphan')
     
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)
@@ -38,6 +42,7 @@ class Movie(db.Model):
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     
     ratings = db.relationship('Rating', backref='movie', lazy='dynamic', cascade='all, delete-orphan')
+    reviews = db.relationship('Review', backref='movie', lazy='dynamic', cascade='all, delete-orphan')
     
     @property
     def average_rating(self):
@@ -50,6 +55,22 @@ class Movie(db.Model):
     def rating_count(self):
         return self.ratings.count()
     
+    @property
+    def review_count(self):
+        return self.reviews.count()
+    
+    @staticmethod
+    def get_all_genres():
+        genres = db.session.query(Movie.genre).filter(
+            Movie.genre.isnot(None),
+            Movie.genre != ''
+        ).distinct().all()
+        all_genres = set()
+        for (g,) in genres:
+            for genre in g.split('/'):
+                all_genres.add(genre.strip())
+        return sorted(list(all_genres))
+    
     def __repr__(self):
         return f'<Movie {self.title}>'
 
@@ -60,6 +81,7 @@ class Rating(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
     movie_id = db.Column(db.Integer, db.ForeignKey('movies.id'), nullable=False, index=True)
     rating = db.Column(db.Integer, nullable=False)
+    is_approved = db.Column(db.Boolean, default=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     
@@ -67,6 +89,21 @@ class Rating(db.Model):
     
     def __repr__(self):
         return f'<Rating user={self.user_id} movie={self.movie_id} rating={self.rating}>'
+
+class Review(db.Model):
+    __tablename__ = 'reviews'
+    
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    movie_id = db.Column(db.Integer, db.ForeignKey('movies.id'), nullable=False, index=True)
+    content = db.Column(db.Text, nullable=False)
+    is_approved = db.Column(db.Boolean, default=True)
+    likes_count = db.Column(db.Integer, default=0)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    def __repr__(self):
+        return f'<Review user={self.user_id} movie={self.movie_id}>'
 
 class Admin(db.Model, UserMixin):
     __tablename__ = 'admins'
