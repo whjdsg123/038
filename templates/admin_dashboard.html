@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+
+{% block title %}管理后台 - 仪表盘{% endblock %}
+
+{% block content %}
+<div class="row mb-4">
+    <div class="col-12">
+        <h3><i class="bi bi-speedometer2"></i> 管理后台</h3>
+        <p class="text-muted">欢迎回来，{{ current_user.username }}</p>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-4 mb-4">
+        <div class="card shadow bg-primary text-white">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-center">
+                    <div>
+                        <h6 class="card-title opacity-75">电影总数</h6>
+                        <h2 class="card-text mb-0">{{ movie_count }}</h2>
+                    </div>
+                    <i class="bi bi-film" style="font-size: 3rem; opacity: 0.5;"></i>
+                </div>
+            </div>
+            <div class="card-footer bg-transparent border-0">
+                <a href="{{ url_for('admin_movies') }}" class="text-white text-decoration-none">
+                    管理电影 <i class="bi bi-arrow-right"></i>
+                </a>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-4 mb-4">
+        <div class="card shadow bg-success text-white">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-center">
+                    <div>
+                        <h6 class="card-title opacity-75">注册用户</h6>
+                        <h2 class="card-text mb-0">{{ user_count }}</h2>
+                    </div>
+                    <i class="bi bi-people" style="font-size: 3rem; opacity: 0.5;"></i>
+                </div>
+            </div>
+            <div class="card-footer bg-transparent border-0">
+                <a href="{{ url_for('admin_users') }}" class="text-white text-decoration-none">
+                    管理用户 <i class="bi bi-arrow-right"></i>
+                </a>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-4 mb-4">
+        <div class="card shadow bg-warning text-white">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-center">
+                    <div>
+                        <h6 class="card-title opacity-75">评分记录</h6>
+                        <h2 class="card-text mb-0">{{ rating_count }}</h2>
+                    </div>
+                    <i class="bi bi-star" style="font-size: 3rem; opacity: 0.5;"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-12">
+        <div class="card shadow">
+            <div class="card-header">
+                <h5 class="mb-0"><i class="bi bi-clock-history"></i> 最近评分记录</h5>
+            </div>
+            <div class="card-body">
+                {% if recent_ratings %}
+                <div class="table-responsive">
+                    <table class="table table-hover">
+                        <thead>
+                            <tr>
+                                <th>用户</th>
+                                <th>电影</th>
+                                <th>评分</th>
+                                <th>时间</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for rating in recent_ratings %}
+                            <tr>
+                                <td>{{ rating.user.username }}</td>
+                                <td>
+                                    <a href="{{ url_for('movie_detail', movie_id=rating.movie.id) }}">
+                                        {{ rating.movie.title }}
+                                    </a>
+                                </td>
+                                <td>
+                                    <div class="rating-stars">
+                                        {% for i in range(5) %}
+                                            {% if i < rating.rating %}
+                                                <i class="bi bi-star-fill"></i>
+                                            {% else %}
+                                                <i class="bi bi-star"></i>
+                                            {% endif %}
+                                        {% endfor %}
+                                    </div>
+                                </td>
+                                <td class="text-muted small">{{ rating.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <p class="text-center text-muted py-3">暂无评分记录</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

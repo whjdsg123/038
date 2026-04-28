@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+
+{% block title %}
+    {% if movie %}
+    编辑电影 - 管理后台
+    {% else %}
+    添加电影 - 管理后台
+    {% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-8">
+        <div class="card shadow">
+            <div class="card-header">
+                <h5 class="mb-0">
+                    {% if movie %}
+                    <i class="bi bi-pencil"></i> 编辑电影
+                    {% else %}
+                    <i class="bi bi-plus-circle"></i> 添加新电影
+                    {% endif %}
+                </h5>
+            </div>
+            <div class="card-body">
+                <form action="{% if movie %}{{ url_for('admin_edit_movie', movie_id=movie.id) }}{% else %}{{ url_for('admin_add_movie') }}{% endif %}" method="POST">
+                    <div class="row">
+                        <div class="col-md-8 mb-3">
+                            <label for="title" class="form-label">
+                                电影标题 <span class="text-danger">*</span>
+                            </label>
+                            <input type="text" class="form-control" id="title" name="title" 
+                                value="{{ movie.title|default('', true) }}" required placeholder="请输入电影标题">
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label for="release_year" class="form-label">上映年份</label>
+                            <input type="number" class="form-control" id="release_year" name="release_year" 
+                                value="{{ movie.release_year|default('', true) }}" min="1900" max="2030" placeholder="例如：2024">
+                        </div>
+                    </div>
+                    
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label for="genre" class="form-label">类型</label>
+                            <input type="text" class="form-control" id="genre" name="genre" 
+                                value="{{ movie.genre|default('', true) }}" placeholder="例如：剧情/爱情/科幻">
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label for="director" class="form-label">导演</label>
+                            <input type="text" class="form-control" id="director" name="director" 
+                                value="{{ movie.director|default('', true) }}" placeholder="请输入导演姓名">
+                        </div>
+                    </div>
+                    
+                    <div class="row">
+                        <div class="col-md-4 mb-3">
+                            <label for="duration" class="form-label">片长 (分钟)</label>
+                            <input type="number" class="form-control" id="duration" name="duration" 
+                                value="{{ movie.duration|default('', true) }}" min="1" placeholder="例如：120">
+                        </div>
+                        <div class="col-md-8 mb-3">
+                            <label for="poster" class="form-label">海报图片URL</label>
+                            <input type="url" class="form-control" id="poster" name="poster" 
+                                value="{{ movie.poster|default('', true) }}" placeholder="https://example.com/poster.jpg">
+                        </div>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="description" class="form-label">剧情简介</label>
+                        <textarea class="form-control" id="description" name="description" rows="6" 
+                            placeholder="请输入电影剧情简介...">{{ movie.description|default('', true) }}</textarea>
+                    </div>
+                    
+                    <div class="d-flex justify-content-between">
+                        <a href="{{ url_for('admin_movies') }}" class="btn btn-outline-secondary">
+                            <i class="bi bi-arrow-left"></i> 返回列表
+                        </a>
+                        <button type="submit" class="btn btn-primary">
+                            {% if movie %}
+                            <i class="bi bi-check"></i> 保存修改
+                            {% else %}
+                            <i class="bi bi-plus"></i> 添加电影
+                            {% endif %}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
