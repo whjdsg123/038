@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+
+{% block title %}我的评分{% endblock %}
+
+{% block content %}
+<h3 class="mb-4"><i class="bi bi-star"></i> 我的评分</h3>
+
+{% if ratings.items %}
+    <div class="card shadow">
+        <div class="card-body">
+            {% for rating in ratings.items %}
+            <div class="d-flex align-items-center mb-4 pb-4 border-bottom">
+                <div class="flex-shrink-0 me-4">
+                    <div class="movie-poster rounded d-flex align-items-center justify-content-center text-white" style="width: 120px; height: 160px;">
+                        <i class="bi bi-film" style="font-size: 3rem; opacity: 0.5;"></i>
+                    </div>
+                </div>
+                <div class="flex-grow-1">
+                    <h5 class="mb-2">
+                        <a href="{{ url_for('movie_detail', movie_id=rating.movie.id) }}" class="text-decoration-none">
+                            {{ rating.movie.title }}
+                        </a>
+                    </h5>
+                    <p class="text-muted small mb-2">
+                        {% if rating.movie.genre %}
+                        <i class="bi bi-tag"></i> {{ rating.movie.genre }}
+                        {% endif %}
+                        {% if rating.movie.director %}
+                        <span class="ms-3"><i class="bi bi-person"></i> {{ rating.movie.director }}</span>
+                        {% endif %}
+                    </p>
+                    <div class="d-flex align-items-center">
+                        <div class="rating-stars me-3">
+                            {% for i in range(5) %}
+                                {% if i < rating.rating %}
+                                    <i class="bi bi-star-fill"></i>
+                                {% else %}
+                                    <i class="bi bi-star"></i>
+                                {% endif %}
+                            {% endfor %}
+                        </div>
+                        <span class="h5 mb-0">{{ rating.rating }} 星</span>
+                    </div>
+                    <small class="text-muted mt-2 d-block">
+                        评分时间: {{ rating.updated_at.strftime('%Y-%m-%d %H:%M') }}
+                    </small>
+                </div>
+                <div class="flex-shrink-0 ms-3">
+                    <a href="{{ url_for('movie_detail', movie_id=rating.movie.id) }}" class="btn btn-outline-primary btn-sm">
+                        <i class="bi bi-pencil"></i> 修改评分
+                    </a>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    
+    {% if ratings.pages > 1 %}
+    <nav class="mt-4">
+        <ul class="pagination justify-content-center">
+            {% if ratings.has_prev %}
+            <li class="page-item">
+                <a class="page-link" href="{{ url_for('my_ratings', page=ratings.prev_num) }}">
+                    <i class="bi bi-chevron-left"></i> 上一页
+                </a>
+            </li>
+            {% else %}
+            <li class="page-item disabled">
+                <span class="page-link"><i class="bi bi-chevron-left"></i> 上一页</span>
+            </li>
+            {% endif %}
+            
+            {% for page_num in ratings.iter_pages(left_edge=1, right_edge=1, left_current=2, right_current=2) %}
+                {% if page_num %}
+                    {% if page_num == ratings.page %}
+                    <li class="page-item active">
+                        <span class="page-link">{{ page_num }}</span>
+                    </li>
+                    {% else %}
+                    <li class="page-item">
+                        <a class="page-link" href="{{ url_for('my_ratings', page=page_num) }}">{{ page_num }}</a>
+                    </li>
+                    {% endif %}
+                {% else %}
+                    <li class="page-item disabled"><span class="page-link">...</span></li>
+                {% endif %}
+            {% endfor %}
+            
+            {% if ratings.has_next %}
+            <li class="page-item">
+                <a class="page-link" href="{{ url_for('my_ratings', page=ratings.next_num) }}">
+                    下一页 <i class="bi bi-chevron-right"></i>
+                </a>
+            </li>
+            {% else %}
+            <li class="page-item disabled">
+                <span class="page-link">下一页 <i class="bi bi-chevron-right"></i></span>
+            </li>
+            {% endif %}
+        </ul>
+    </nav>
+    {% endif %}
+{% else %}
+    <div class="card shadow">
+        <div class="card-body text-center py-5">
+            <i class="bi bi-star" style="font-size: 4rem; opacity: 0.3;"></i>
+            <h4 class="mt-3 text-muted">您还没有评分任何电影</h4>
+            <p class="text-muted mt-2">浏览电影并为它们评分，系统将为您生成个性化推荐</p>
+            <a href="{{ url_for('index') }}" class="btn btn-primary mt-3">
+                <i class="bi bi-film"></i> 浏览电影
+            </a>
+        </div>
+    </div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+
+{% block title %}用户注册{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-6 col-lg-5">
+        <div class="card shadow">
+            <div class="card-header bg-gradient text-white text-center py-3">
+                <h3><i class="bi bi-person-plus"></i> 用户注册</h3>
+            </div>
+            <div class="card-body p-4">
+                <form action="{{ url_for('register') }}" method="POST">
+                    <div class="mb-3">
+                        <label for="username" class="form-label">
+                            <i class="bi bi-person"></i> 用户名 *
+                        </label>
+                        <input type="text" class="form-control" id="username" name="username" required placeholder="请输入用户名">
+                        <div class="form-text">用户名用于登录，将显示在您的评分记录中</div>
+                    </div>
+                    <div class="mb-3">
+                        <label for="email" class="form-label">
+                            <i class="bi bi-envelope"></i> 邮箱 *
+                        </label>
+                        <input type="email" class="form-control" id="email" name="email" required placeholder="请输入邮箱地址">
+                    </div>
+                    <div class="mb-3">
+                        <label for="password" class="form-label">
+                            <i class="bi bi-lock"></i> 密码 *
+                        </label>
+                        <input type="password" class="form-control" id="password" name="password" required placeholder="请输入密码">
+                        <div class="form-text">密码长度至少6位</div>
+                    </div>
+                    <div class="mb-3">
+                        <label for="confirm_password" class="form-label">
+                            <i class="bi bi-lock"></i> 确认密码 *
+                        </label>
+                        <input type="password" class="form-control" id="confirm_password" name="confirm_password" required placeholder="请再次输入密码">
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100">
+                        <i class="bi bi-person-plus"></i> 注册
+                    </button>
+                </form>
+                <hr>
+                <div class="text-center">
+                    <p class="mb-0">已有账号？
+                        <a href="{{ url_for('login') }}" class="text-decoration-none">立即登录</a>
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
