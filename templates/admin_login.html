@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+
+{% block title %}管理员登录{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-6 col-lg-4">
+        <div class="card shadow">
+            <div class="card-header bg-secondary text-white text-center py-3">
+                <h3><i class="bi bi-person-gear"></i> 管理员登录</h3>
+            </div>
+            <div class="card-body p-4">
+                <form action="{{ url_for('admin_login') }}" method="POST">
+                    <div class="mb-3">
+                        <label for="username" class="form-label">
+                            <i class="bi bi-person"></i> 管理员用户名
+                        </label>
+                        <input type="text" class="form-control" id="username" name="username" required placeholder="请输入管理员用户名">
+                    </div>
+                    <div class="mb-3">
+                        <label for="password" class="form-label">
+                            <i class="bi bi-lock"></i> 密码
+                        </label>
+                        <input type="password" class="form-control" id="password" name="password" required placeholder="请输入密码">
+                    </div>
+                    <div class="mb-3 form-check">
+                        <input type="checkbox" class="form-check-input" id="remember" name="remember">
+                        <label class="form-check-label" for="remember">记住我</label>
+                    </div>
+                    <button type="submit" class="btn btn-secondary w-100">
+                        <i class="bi bi-box-arrow-in-right"></i> 登录
+                    </button>
+                </form>
+                <hr>
+                <div class="text-center">
+                    <p class="mb-0">
+                        <a href="{{ url_for('login') }}" class="text-decoration-none">
+                            <i class="bi bi-arrow-left"></i> 返回用户登录
+                        </a>
+                    </p>
+                </div>
+            </div>
+        </div>
+        
+        <div class="card shadow mt-4">
+            <div class="card-body">
+                <h6 class="card-title"><i class="bi bi-info-circle"></i> 默认管理员账号</h6>
+                <p class="card-text text-muted small mb-0">
+                    用户名: <code>admin</code><br>
+                    密码: <code>admin123</code>
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
